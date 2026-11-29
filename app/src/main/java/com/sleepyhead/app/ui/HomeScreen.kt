@@ -1,7 +1,8 @@
 package com.sleepyhead.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.key
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.RepeatMode
@@ -10,11 +11,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,8 +20,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -193,6 +187,10 @@ fun HomeScreen(
                 Spacer(Modifier.height(12.dp))
                 Big("No lock today")
                 Small("You were away from home at lock start. Your streak is safe.")
+                if (inWindow && doneCount > 0) {
+                    Spacer(Modifier.height(16.dp))
+                    StepList(data, today, compact = true, tiny = false)
+                }
                 if (next != null) {
                     Spacer(Modifier.height(16.dp))
                     TextButton(onClick = { scan() }) { Text("Do the routine anyway") }
@@ -204,15 +202,11 @@ fun HomeScreen(
                 TextButton(onClick = { store.undoSkipToday() }) { Text("Undo skip") }
             }
             next == null -> Big("Add a step in Settings to start.")
-            else -> NextStepView(data, now, next.title, next.place, next.nfcTagId != null, lockActive, streak) { scan() }
+            else -> NextStepView(data, now, next.place, next.nfcTagId != null, lockActive, streak) { scan() }
         }
 
         Spacer(Modifier.weight(1f))
 
-        if (inWindow && finishedAt == null && log?.skipped != true) {
-            StepTrail(data, today)
-            Spacer(Modifier.height(16.dp))
-        }
         if (lockActive && serviceOn) {
             HoldToSkip(streak) { store.skipToday() }
         } else if (!serviceOn && !inWindow) {
@@ -227,7 +221,6 @@ fun HomeScreen(
 private fun NextStepView(
     data: AppData,
     now: LocalDateTime,
-    title: String,
     place: String,
     hasTag: Boolean,
     lockActive: Boolean,
@@ -237,33 +230,13 @@ private fun NextStepView(
     val s = data.settings
     val nowMin = Routine.minutesOfDay(now)
     val inWindow = Routine.inMorningWindow(s, now)
-    val doneCount = data.logs[now.toLocalDate().toString()]?.done?.size ?: 0
     // On short phones the streak card would push the skip control off the screen, so everything is tighter.
     val height = LocalConfiguration.current.screenHeightDp
     val compact = height < 760
     val tiny = height < 620
     val gap = if (tiny) 8.dp else if (compact) 12.dp else 32.dp
-    Text(
-        "STEP ${(doneCount + 1).coerceAtMost(data.steps.size)} OF ${data.steps.size}",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.secondary,
-        letterSpacing = 4.sp,
-    )
-    Spacer(Modifier.height(8.dp))
-    // The new step slides up into place when the last one is done.
-    AnimatedContent(
-        targetState = title to place,
-        transitionSpec = {
-            (slideInVertically(tween(450)) { it / 2 } + fadeIn(tween(450))) togetherWith
-                (slideOutVertically(tween(300)) { -it / 2 } + fadeOut(tween(300)))
-        },
-        label = "next-step",
-    ) { (t, p) ->
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Big(t)
-            Small(p)
-        }
-    }
+    // All steps, top to bottom. The next one is big and has the sun outline.
+    StepList(data, now.toLocalDate(), compact, tiny)
     Spacer(Modifier.height(gap))
     if (inWindow) {
         // The clock, not a timer: what counts is how early in the day you finish.
@@ -450,35 +423,125 @@ private fun MiniWeek(data: AppData, now: LocalDateTime, animateToday: Boolean, l
     }
 }
 
-/** Your steps as chips: done ones show the time, the current one has a sun outline. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Your steps as a vertical list. Done steps show a check and the time.
+ * The next step is big, shows its place, and has a sun outline. Later steps are quiet.
+ * On short phones, two or more done steps fold into one line so the list stays short.
+ */
 @Composable
-private fun StepTrail(data: AppData, date: java.time.LocalDate) {
+private fun StepList(data: AppData, date: java.time.LocalDate, compact: Boolean, tiny: Boolean) {
     val done = data.logs[date.toString()]?.done?.associate { it.stepId to it.atMillis } ?: emptyMap()
     val current = data.steps.firstOrNull { it.id !in done }?.id
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        data.steps.forEach { step ->
+    val doneSteps = data.steps.filter { it.id in done }
+    val fold = compact && doneSteps.size >= 2
+    val rowGap = if (tiny) 2.dp else if (compact) 4.dp else 6.dp
+    Column(
+        Modifier.fillMaxWidth().animateContentSize(tween(400)),
+        verticalArrangement = Arrangement.spacedBy(rowGap),
+    ) {
+        if (fold) {
+            val last = doneSteps.maxOf { done.getValue(it.id) }
+            StepRow(
+                mark = "✓", title = "${doneSteps.size} steps done", place = null,
+                time = timeOf(last), state = RowState.Done, tiny = tiny,
+            )
+        }
+        data.steps.forEachIndexed { i, step ->
             val at = done[step.id]
-            val shape = RoundedCornerShape(14.dp)
-            val bg by animateColorAsState(
-                if (at != null) Palette.Sun.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f), tween(400), label = "chip",
-            )
-            val label = if (at != null) {
-                "✓ ${step.title} " + Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFmt)
-            } else step.title
+            if (fold && at != null) return@forEachIndexed
+            key(step.id) {
+                StepRow(
+                    mark = if (at != null) "✓" else "${i + 1}",
+                    title = step.title,
+                    place = if (step.id == current) step.place else null,
+                    time = at?.let { timeOf(it) },
+                    state = when {
+                        at != null -> RowState.Done
+                        step.id == current -> RowState.Next
+                        else -> RowState.Later
+                    },
+                    tiny = tiny,
+                )
+            }
+        }
+    }
+}
+
+private enum class RowState { Done, Next, Later }
+
+private fun timeOf(millis: Long): String =
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFmt)
+
+@Composable
+private fun StepRow(mark: String, title: String, place: String?, time: String?, state: RowState, tiny: Boolean) {
+    val shape = RoundedCornerShape(16.dp)
+    val next = state == RowState.Next
+    val bg by animateColorAsState(
+        when (state) {
+            RowState.Next -> Color.White.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        },
+        tween(400), label = "row",
+    )
+    val border by animateColorAsState(if (next) Palette.Sun else Color.Transparent, tween(400), label = "edge")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg, shape)
+            .border(1.5.dp, border, shape)
+            .padding(horizontal = 14.dp, vertical = if (next) (if (tiny) 8.dp else 12.dp) else (if (tiny) 3.dp else 6.dp))
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The dot: filled sun for done, sun outline for next, grey outline for later.
+        val dot = if (next && !tiny) 32.dp else 26.dp
+        Box(
+            Modifier
+                .size(dot)
+                .then(
+                    when (state) {
+                        RowState.Done -> Modifier.background(Palette.Sun.copy(alpha = 0.3f), CircleShape)
+                        RowState.Next -> Modifier.background(Palette.Sun, CircleShape)
+                        RowState.Later -> Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape)
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = when {
-                    at != null -> Color(0xFFFFD9A6)
-                    step.id == current -> MaterialTheme.colorScheme.onBackground
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                mark,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = when (state) {
+                    RowState.Done -> Palette.SunLight
+                    RowState.Next -> Palette.Ink
+                    RowState.Later -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier
-                    .background(bg, shape)
-                    .then(if (step.id == current) Modifier.border(1.5.dp, Palette.Sun, shape) else Modifier)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
             )
+        }
+        Spacer(Modifier.size(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = if (next) {
+                    if (tiny) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
+                } else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (next) FontWeight.Medium else FontWeight.Normal,
+                color = when (state) {
+                    RowState.Done -> Color(0xFFFFD9A6).copy(alpha = 0.8f)
+                    RowState.Next -> MaterialTheme.colorScheme.onBackground
+                    RowState.Later -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            if (place != null) {
+                Text(
+                    place,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (time != null) {
+            Text(time, style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFD9A6).copy(alpha = 0.7f))
         }
     }
 }
