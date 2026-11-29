@@ -10,7 +10,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.sleepyhead.app"
+        applicationId = "com.afzaln.sleepyhead"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
