@@ -178,7 +178,7 @@ fun HomeScreen(
 
         val travel = Routine.isTravelDay(data, today)
         val finishedAt = log?.completedAtMillis
-        val inWindow = Routine.inMorningWindow(data.settings, now)
+        val inWindow = Routine.inMorningWindow(data, now)
         when {
             !inWindow -> RestView(data, now, streak) { go(Screen.Steps) }
             finishedAt != null -> DoneView(data, now, finishedAt, log.onTime, log.lockOff, streak, Routine.bestStreak(data), justFinished)
@@ -229,7 +229,7 @@ private fun NextStepView(
 ) {
     val s = data.settings
     val nowMin = Routine.minutesOfDay(now)
-    val inWindow = Routine.inMorningWindow(s, now)
+    val inWindow = Routine.inMorningWindow(data, now)
     // On short phones the streak card would push the skip control off the screen, so everything is tighter.
     val height = LocalConfiguration.current.screenHeightDp
     val compact = height < 760
@@ -252,7 +252,7 @@ private fun NextStepView(
             Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
             StreakGoal(data, now, streak, compact, showDays = !tiny)
         }
-    } else if (Routine.isRoutineDay(s, now.toLocalDate()) && nowMin < s.wakeMinutes) {
+    } else if (Routine.isRoutineDay(data, now.toLocalDate()) && nowMin < s.wakeMinutes) {
         Small("Your morning starts at ${minutesToText(s.wakeMinutes)}. Sleep well.")
     } else {
         Small("No morning lock right now. You can still practice the routine.")
@@ -431,8 +431,9 @@ private fun MiniWeek(data: AppData, now: LocalDateTime, animateToday: Boolean, l
 @Composable
 private fun StepList(data: AppData, date: java.time.LocalDate, compact: Boolean, tiny: Boolean) {
     val done = data.logs[date.toString()]?.done?.associate { it.stepId to it.atMillis } ?: emptyMap()
-    val current = data.steps.firstOrNull { it.id !in done }?.id
-    val doneSteps = data.steps.filter { it.id in done }
+    val steps = Routine.stepsFor(data, date)
+    val current = steps.firstOrNull { it.id !in done }?.id
+    val doneSteps = steps.filter { it.id in done }
     val fold = compact && doneSteps.size >= 2
     val rowGap = if (tiny) 2.dp else if (compact) 4.dp else 6.dp
     Column(
@@ -446,7 +447,7 @@ private fun StepList(data: AppData, date: java.time.LocalDate, compact: Boolean,
                 time = timeOf(last), state = RowState.Done, tiny = tiny,
             )
         }
-        data.steps.forEachIndexed { i, step ->
+        steps.forEachIndexed { i, step ->
             val at = done[step.id]
             if (fold && at != null) return@forEachIndexed
             key(step.id) {
@@ -551,7 +552,7 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
 private fun RestView(data: AppData, now: LocalDateTime, streak: Int, onTestNow: () -> Unit) {
     val s = data.settings
     val today = now.toLocalDate()
-    val routineToday = Routine.isRoutineDay(s, today)
+    val routineToday = Routine.isRoutineDay(data, today)
     val beforeStart = routineToday && Routine.minutesOfDay(now) < s.wakeMinutes
     val night = now.hour >= 20 || now.hour < 5
 
@@ -582,7 +583,7 @@ private fun RestView(data: AppData, now: LocalDateTime, streak: Int, onTestNow: 
         }
     }
     if (!beforeStart) {
-        Routine.nextLockStart(s, now)?.let { next ->
+        Routine.nextLockStart(data, now)?.let { next ->
             val day = when (next.toLocalDate()) {
                 today -> "Today"
                 today.plusDays(1) -> "Tomorrow"
@@ -688,7 +689,7 @@ private fun Small(text: String) = Text(
     modifier = Modifier.padding(top = 6.dp),
 )
 
-private fun inWindowNow(data: AppData, now: LocalDateTime) = data.steps.isNotEmpty() && Routine.inMorningWindow(data.settings, now)
+private fun inWindowNow(data: AppData, now: LocalDateTime) = data.steps.isNotEmpty() && Routine.inMorningWindow(data, now)
 
 /** During the morning, a lock that is off is a problem. Say so clearly and give a one-tap fix. */
 @Composable

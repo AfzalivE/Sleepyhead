@@ -174,4 +174,52 @@ class RoutineTest {
         assertTrue(marked.logs["2026-11-17"]!!.lockOff)
         assertTrue(marked.logs["2026-11-18"]!!.lockOff)
     }
+
+    // Per-step days. 2026-11-21 is a Saturday.
+    private val sat = LocalDate.of(2026, 11, 21)
+    private val weekdayDesk = AppData(
+        settings = settings.copy(days = (1..7).toSet()),
+        steps = listOf(steps[0], steps[1], steps[2].copy(days = (1..5).toSet())),
+    )
+
+    @Test fun stepOffTodayIsNotInTodaysList() {
+        assertEquals(listOf("a", "b", "c"), Routine.stepsFor(weekdayDesk, LocalDate.of(2026, 11, 16)).map { it.id })
+        assertEquals(listOf("a", "b"), Routine.stepsFor(weekdayDesk, sat).map { it.id })
+    }
+
+    @Test fun routineFinishesWithoutStepThatIsOffToday() {
+        var d = weekdayDesk
+        d = Routine.applyScan(d, "CODE-A", at(7, 0, sat), ZoneOffset.UTC).first
+        val (after, r) = Routine.applyScan(d, "CODE-B", at(7, 5, sat), ZoneOffset.UTC)
+        assertTrue(r is Routine.ProofResult.Completed && r.routineDone && r.remaining == 0)
+        assertFalse(Routine.isLockActive(after, at(7, 6, sat)))
+        assertEquals(Routine.DayStatus.OnTime, Routine.dayStatus(after, sat, at(12, 0, sat)))
+    }
+
+    @Test fun scanOfStepOffTodayCountsNothing() {
+        val (after, r) = Routine.applyScan(weekdayDesk, "CODE-C", at(7, 0, sat), ZoneOffset.UTC)
+        assertTrue(r is Routine.ProofResult.NotToday)
+        assertEquals(weekdayDesk, after)
+    }
+
+    @Test fun dayWithNoStepsIsDayOffAndKeepsStreak() {
+        val onlyWeekdays = AppData(
+            settings = settings.copy(days = (1..7).toSet()),
+            steps = steps.map { it.copy(days = (1..5).toSet()) },
+        )
+        assertFalse(Routine.isLockActive(onlyWeekdays, at(7, 0, sat)))
+        assertEquals(Routine.DayStatus.DayOff, Routine.dayStatus(onlyWeekdays, sat, at(12, 0, sat)))
+        // Friday on time, then an empty Saturday and Sunday: the streak is still 1 on Monday morning.
+        val fri = LocalDate.of(2026, 11, 20)
+        val withFri = onlyWeekdays.copy(logs = mapOf(fri.toString() to DayLog(fri.toString(), completedAtMillis = 1, onTime = true)))
+        assertEquals(1, Routine.streak(withFri, LocalDate.of(2026, 11, 23)))
+        // The next lock skips the empty weekend.
+        assertEquals(at(6, 30, LocalDate.of(2026, 11, 23)), Routine.nextLockStart(onlyWeekdays, at(10, 0, fri)))
+    }
+
+    @Test fun oldStepsWithoutDaysRunEveryDay() {
+        val json = """{"id":"a","title":"T","place":"P","code":"C"}"""
+        val step = kotlinx.serialization.json.Json.decodeFromString(Step.serializer(), json)
+        assertEquals((1..7).toSet(), step.days)
+    }
 }

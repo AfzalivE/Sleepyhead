@@ -14,7 +14,12 @@ data class Step(
     val nfcTagId: String? = null,
     /** When this step's code or tag last passed a test in Settings, or null. */
     val testedAtMillis: Long? = null,
+    /** ISO days of week (1 = Monday ... 7 = Sunday) when this step is part of the routine. */
+    val days: Set<Int> = ALL_DAYS,
 )
+
+/** Every ISO day of week, 1 = Monday ... 7 = Sunday. */
+val ALL_DAYS: Set<Int> = (1..7).toSet()
 
 @Serializable
 data class HomeLocation(val lat: Double, val lon: Double)

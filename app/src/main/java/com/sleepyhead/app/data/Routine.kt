@@ -12,8 +12,20 @@ import kotlin.math.sqrt
 /** Pure routine rules. No Android code here, so it is easy to unit test. */
 object Routine {
 
+    /** True when [date] is one of the lock days in Settings. Steps are not checked. */
     fun isRoutineDay(settings: Settings, date: LocalDate): Boolean =
         date.dayOfWeek.value in settings.days
+
+    /** The steps that are part of the routine on [date], in order. */
+    fun stepsFor(data: AppData, date: LocalDate): List<Step> =
+        data.steps.filter { date.dayOfWeek.value in it.days }
+
+    /**
+     * True when [date] is a lock day and at least one step is on for it.
+     * A lock day where every step is off is a day off. With no steps at all, only the lock days count.
+     */
+    fun isRoutineDay(data: AppData, date: LocalDate): Boolean =
+        isRoutineDay(data.settings, date) && (data.steps.isEmpty() || stepsFor(data, date).isNotEmpty())
 
     fun minutesOfDay(t: LocalDateTime): Int = t.hour * 60 + t.minute
 
@@ -23,6 +35,10 @@ object Routine {
         val m = minutesOfDay(now)
         return m >= settings.wakeMinutes && m < settings.lockEndMinutes
     }
+
+    /** Like [inMorningWindow] for settings, but also false on a day when every step is off. */
+    fun inMorningWindow(data: AppData, now: LocalDateTime): Boolean =
+        inMorningWindow(data.settings, now) && isRoutineDay(data, now.toLocalDate())
 
     fun isFinished(log: DayLog?): Boolean =
         log != null && (log.completedAtMillis != null || log.skipped)
@@ -37,7 +53,7 @@ object Routine {
     /** True when distracting apps must be blocked now. */
     fun isLockActive(data: AppData, now: LocalDateTime): Boolean {
         if (data.steps.isEmpty()) return false
-        if (!inMorningWindow(data.settings, now)) return false
+        if (!inMorningWindow(data, now)) return false
         if (isTravelDay(data, now.toLocalDate())) return false
         return !isFinished(data.logs[now.toLocalDate().toString()])
     }
@@ -52,11 +68,15 @@ object Routine {
     }
 
     /** When the next lock starts after [now]: later today, or the next routine day. Null if no days are set. */
-    fun nextLockStart(settings: Settings, now: LocalDateTime): LocalDateTime? {
+    fun nextLockStart(settings: Settings, now: LocalDateTime): LocalDateTime? =
+        nextLockStart(AppData(settings = settings), now)
+
+    /** Like the settings version, but skips days when every step is off. */
+    fun nextLockStart(data: AppData, now: LocalDateTime): LocalDateTime? {
         var day = now.toLocalDate()
         repeat(8) {
-            val start = day.atStartOfDay().plusMinutes(settings.wakeMinutes.toLong())
-            if (isRoutineDay(settings, day) && start.isAfter(now)) return start
+            val start = day.atStartOfDay().plusMinutes(data.settings.wakeMinutes.toLong())
+            if (isRoutineDay(data, day) && start.isAfter(now)) return start
             day = day.plusDays(1)
         }
         return null
@@ -72,7 +92,7 @@ object Routine {
             isTravelDay(data, date) -> DayStatus.Away
             log?.lockOff == true -> DayStatus.LockOff
             log?.completedAtMillis != null -> if (log.onTime) DayStatus.OnTime else DayStatus.Late
-            !isRoutineDay(data.settings, date) -> DayStatus.DayOff
+            !isRoutineDay(data, date) -> DayStatus.DayOff
             data.settings.startedOn?.let { date.isBefore(LocalDate.parse(it)) } == true -> DayStatus.DayOff
             date.isAfter(now.toLocalDate()) -> DayStatus.Pending
             date == now.toLocalDate() && minutesOfDay(now) < data.settings.lockEndMinutes -> DayStatus.Pending
@@ -96,7 +116,7 @@ object Routine {
     /** The next step to do today, or null when all steps are done. */
     fun nextStep(data: AppData, date: LocalDate): Step? {
         val doneIds = data.logs[date.toString()]?.done?.map { it.stepId }?.toSet() ?: emptySet()
-        return data.steps.firstOrNull { it.id !in doneIds }
+        return stepsFor(data, date).firstOrNull { it.id !in doneIds }
     }
 
     sealed interface ProofResult {
@@ -105,6 +125,8 @@ object Routine {
         data class AlreadyDone(val step: Step) : ProofResult
         data object Unknown : ProofResult
         data object NothingLeft : ProofResult
+        /** The step is off today, so its scan counts nothing. */
+        data class NotToday(val step: Step) : ProofResult
         /** Outside the lock window a scan is only a test: it names the step and counts nothing. */
         data class Tested(val step: Step) : ProofResult
     }
@@ -136,8 +158,10 @@ object Routine {
         zone: ZoneId = ZoneId.systemDefault(),
     ): Pair<AppData, ProofResult> {
         step ?: return data to ProofResult.Unknown
-        if (!inMorningWindow(data.settings, now)) return data to ProofResult.Tested(step)
+        if (!inMorningWindow(data, now)) return data to ProofResult.Tested(step)
         val date = now.toLocalDate()
+        val todaySteps = stepsFor(data, date)
+        if (todaySteps.none { it.id == step.id }) return data to ProofResult.NotToday(step)
         val key = date.toString()
         val log = data.logs[key] ?: DayLog(date = key)
         if (log.done.any { it.stepId == step.id }) return data to ProofResult.AlreadyDone(step)
@@ -146,7 +170,7 @@ object Routine {
 
         val nowMillis = now.atZone(zone).toInstant().toEpochMilli()
         val done = log.done + StepDone(step.id, nowMillis)
-        val allDone = data.steps.all { s -> done.any { it.stepId == s.id } }
+        val allDone = todaySteps.all { s -> done.any { it.stepId == s.id } }
         val newLog = if (allDone) {
             log.copy(
                 done = done,
@@ -156,7 +180,7 @@ object Routine {
         } else {
             log.copy(done = done)
         }
-        val remaining = data.steps.count { s -> done.none { it.stepId == s.id } }
+        val remaining = todaySteps.count { s -> done.none { it.stepId == s.id } }
         return data.copy(logs = data.logs + (key to newLog)) to ProofResult.Completed(step, allDone, remaining)
     }
 
@@ -170,7 +194,7 @@ object Routine {
     internal fun countsForStreak(data: AppData, day: LocalDate): Boolean? {
         val log = data.logs[day.toString()]
         if (log?.away == true && data.settings.autoTravel) return null // travel day: ignored
-        if (!isRoutineDay(data.settings, day)) return null
+        if (!isRoutineDay(data, day)) return null
         return log != null && log.onTime && !log.skipped && !log.lockOff
     }
 
@@ -225,7 +249,7 @@ object Routine {
         var day = java.time.Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
         val last = java.time.Instant.ofEpochMilli(endMillis).atZone(zone).toLocalDate()
         while (!day.isAfter(last)) {
-            if (isRoutineDay(data.settings, day)) {
+            if (isRoutineDay(data, day)) {
                 val winStart = day.atStartOfDay(zone).plusMinutes(s.first.toLong()).toInstant().toEpochMilli()
                 val winEnd = day.atStartOfDay(zone).plusMinutes(s.second.toLong()).toInstant().toEpochMilli()
                 val overlapStart = maxOf(startMillis, winStart)
