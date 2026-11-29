@@ -54,13 +54,14 @@ object Palette {
 
 /** How far the sky has come: 0 at night, up to 1 as you do steps, 2 when the morning is done. */
 fun skyLevel(data: AppData, now: LocalDateTime): Float {
-    if (data.steps.isEmpty() || !Routine.inMorningWindow(data.settings, now)) return 0f
+    val steps = Routine.stepsFor(data, now.toLocalDate())
+    if (steps.isEmpty() || !Routine.inMorningWindow(data, now)) return 0f
     val log = data.logs[now.toLocalDate().toString()]
     if (log?.completedAtMillis != null) return 2f
     if (log?.skipped == true) return 0f
     val done = log?.done?.size ?: 0
     // Lock start already shows the first light. Each step adds more.
-    return 0.25f + 0.75f * done / data.steps.size
+    return 0.25f + 0.75f * done / steps.size
 }
 
 /** Full-screen sky behind the content, with a sun that rises as the level grows. */

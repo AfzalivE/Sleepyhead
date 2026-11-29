@@ -245,7 +245,7 @@ fun TravelSection(store: Store, data: AppData, enabled: Boolean) {
     var confirmOff by remember { mutableStateOf(false) }
     val now = LocalDateTime.now()
     val noLockToday = Routine.isTravelDay(data, now.toLocalDate()) &&
-        Routine.inMorningWindow(s, now) && !Routine.isFinished(data.logs[now.toLocalDate().toString()])
+        Routine.inMorningWindow(data, now) && !Routine.isFinished(data.logs[now.toLocalDate().toString()])
     fun setTravel(v: Boolean) {
         if (!v && noLockToday) { confirmOff = true; return }
         store.updateSettings { it.copy(autoTravel = v) }
@@ -515,6 +515,28 @@ fun StepsEditor(store: Store, data: AppData) {
                     onValueChange = { v -> save(steps.toMutableList().also { it[i] = step.copy(place = v) }) },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
+                Text(
+                    "Days",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    DayOfWeek.entries.forEach { d ->
+                        val on = d.value in step.days
+                        FilterChip(
+                            selected = on,
+                            // A step needs at least one day. To stop a step for good, delete it.
+                            onClick = {
+                                if (!on || step.days.size > 1) {
+                                    val days = if (on) step.days - d.value else step.days + d.value
+                                    save(steps.toMutableList().also { it[i] = step.copy(days = days) })
+                                }
+                            },
+                            label = { Text(d.getDisplayName(TextStyle.NARROW, Locale.getDefault())) },
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text(
                         if (step.testedAtMillis != null) "✓ Tested" else "Not tested",

@@ -169,6 +169,7 @@ fun proofMessage(r: Routine.ProofResult): String = when (r) {
         "That is the ${r.scanned.place} step. First: ${r.expected.title} (${r.expected.place})."
     is Routine.ProofResult.AlreadyDone -> "\"${r.step.title}\" is already done today."
     Routine.ProofResult.NothingLeft -> "Your routine is already done today."
+    is Routine.ProofResult.NotToday -> "Not today. \"${r.step.title}\" is off today, so this scan does not count."
     is Routine.ProofResult.Tested -> "This is the code for \"${r.step.title}\". It does not count now, because the morning lock is not on. To check your codes, use Test in Settings → Steps."
     Routine.ProofResult.Unknown -> "This is not one of your Sleepyhead codes or tags."
 }
