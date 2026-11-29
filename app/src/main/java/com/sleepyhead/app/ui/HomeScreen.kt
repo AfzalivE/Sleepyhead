@@ -1,7 +1,18 @@
 package com.sleepyhead.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.key
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -179,10 +190,37 @@ fun HomeScreen(
         val travel = Routine.isTravelDay(data, today)
         val finishedAt = log?.completedAtMillis
         val inWindow = Routine.inMorningWindow(data, now)
-        when {
-            !inWindow -> RestView(data, now, streak) { go(Screen.Steps) }
-            finishedAt != null -> DoneView(data, now, finishedAt, log.onTime, log.lockOff, streak, Routine.bestStreak(data), justFinished)
-            travel -> {
+        // The last next step, so the view can still show it while it fades out.
+        val lastNext = remember { LastStep() }
+        if (next != null) lastNext.step = next
+        val mode = when {
+            !inWindow -> HomeMode.Rest
+            finishedAt != null -> HomeMode.Done
+            travel -> HomeMode.Travel
+            log?.skipped == true -> HomeMode.Skipped
+            next == null -> HomeMode.Empty
+            else -> HomeMode.Next
+        }
+        // A soft crossfade when the screen changes, for example from the next step to done.
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                // After the last step, let its check pop first. Then show the done view.
+                val wait = if (initialState == HomeMode.Next && targetState == HomeMode.Done) 500 else 0
+                (fadeIn(tween(450, delayMillis = 150 + wait)) + scaleIn(tween(450, delayMillis = 150 + wait), initialScale = 0.96f))
+                    .togetherWith(fadeOut(tween(200)))
+                    .using(SizeTransform(clip = false))
+            },
+            contentAlignment = Alignment.Center,
+            label = "home",
+        ) { shown ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        when (shown) {
+            HomeMode.Rest -> RestView(data, now, streak) { go(Screen.Steps) }
+            HomeMode.Done -> if (finishedAt != null && log != null) {
+                DoneView(data, now, finishedAt, log.onTime, log.lockOff, streak, Routine.bestStreak(data), justFinished)
+            }
+            HomeMode.Travel -> {
                 Text("✈", fontSize = 56.sp, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
                 Big("No lock today")
@@ -196,13 +234,18 @@ fun HomeScreen(
                     TextButton(onClick = { scan() }) { Text("Do the routine anyway") }
                 }
             }
-            log?.skipped == true -> {
+            HomeMode.Skipped -> {
                 Big("Skipped today")
                 Small("Your apps are unlocked. Tomorrow is a new morning.")
                 TextButton(onClick = { store.undoSkipToday() }) { Text("Undo skip") }
             }
-            next == null -> Big("Add a step in Settings to start.")
-            else -> NextStepView(data, now, next.place, next.nfcTagId != null, lockActive, streak) { scan() }
+            HomeMode.Empty -> Big("Add a step in Settings to start.")
+            // While this view fades out, the last step can already be done. Then there is nothing to show.
+            HomeMode.Next -> (next ?: lastNext.step)?.let { n ->
+                NextStepView(data, now, n.place, n.nfcTagId != null, lockActive, streak) { scan() }
+            }
+        }
+        }
         }
 
         Spacer(Modifier.weight(1f))
@@ -440,7 +483,7 @@ private fun StepList(data: AppData, date: java.time.LocalDate, compact: Boolean,
         Modifier.fillMaxWidth().animateContentSize(tween(400)),
         verticalArrangement = Arrangement.spacedBy(rowGap),
     ) {
-        if (fold) {
+        if (fold) key("fold") {
             val last = doneSteps.maxOf { done.getValue(it.id) }
             StepRow(
                 mark = "✓", title = "${doneSteps.size} steps done", place = null,
@@ -470,6 +513,10 @@ private fun StepList(data: AppData, date: java.time.LocalDate, compact: Boolean,
 
 private enum class RowState { Done, Next, Later }
 
+private enum class HomeMode { Rest, Done, Travel, Skipped, Empty, Next }
+
+private class LastStep(var step: com.sleepyhead.app.data.Step? = null)
+
 private fun timeOf(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFmt)
 
@@ -477,35 +524,58 @@ private fun timeOf(millis: Long): String =
 private fun StepRow(mark: String, title: String, place: String?, time: String?, state: RowState, tiny: Boolean) {
     val shape = RoundedCornerShape(16.dp)
     val next = state == RowState.Next
-    val bg by animateColorAsState(
+    val done = state == RowState.Done
+    val grow = tween<Dp>(450)
+    val bg by animateColorAsState(if (next) Color.White.copy(alpha = 0.08f) else Color.Transparent, tween(450), label = "row")
+    val border by animateColorAsState(if (next) Palette.Sun else Color.Transparent, tween(450), label = "edge")
+    // The next step grows into the big card, and a done step shrinks back to a quiet line.
+    val padV by animateDpAsState(if (next) (if (tiny) 8.dp else 12.dp) else (if (tiny) 3.dp else 6.dp), grow, label = "pad")
+    val dot by animateDpAsState(if (next && !tiny) 32.dp else 26.dp, grow, label = "dot")
+    val big = (if (tiny) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).fontSize.value
+    val small = MaterialTheme.typography.bodyLarge.fontSize.value
+    val textSize by animateFloatAsState(if (next) big else small, tween(450), label = "text")
+
+    // When a step becomes done, the check pops in with a small bounce.
+    val pop = remember { Animatable(1f) }
+    var wasDone by remember { mutableStateOf(done) }
+    LaunchedEffect(done) {
+        if (done && !wasDone) {
+            pop.snapTo(0.3f)
+            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow))
+        }
+        wasDone = done
+    }
+    val dotBg by animateColorAsState(
         when (state) {
-            RowState.Next -> Color.White.copy(alpha = 0.08f)
-            else -> Color.Transparent
+            RowState.Done -> Palette.Check.copy(alpha = 0.22f)
+            RowState.Next -> Palette.Sun
+            RowState.Later -> Color.Transparent
         },
-        tween(400), label = "row",
+        tween(300), label = "dotBg",
     )
-    val border by animateColorAsState(if (next) Palette.Sun else Color.Transparent, tween(400), label = "edge")
+    val dotEdge by animateColorAsState(
+        if (state == RowState.Later) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else Color.Transparent,
+        tween(300), label = "dotEdge",
+    )
+    // Keep the place while it shrinks away, so the row does not jump.
+    var lastPlace by remember { mutableStateOf(place) }
+    if (place != null && place != lastPlace) lastPlace = place
     Row(
         Modifier
             .fillMaxWidth()
             .background(bg, shape)
             .border(1.5.dp, border, shape)
-            .padding(horizontal = 14.dp, vertical = if (next) (if (tiny) 8.dp else 12.dp) else (if (tiny) 3.dp else 6.dp))
+            .padding(horizontal = 14.dp, vertical = padV)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The dot: filled sun for done, sun outline for next, grey outline for later.
-        val dot = if (next && !tiny) 32.dp else 26.dp
+        // The dot: green check for done, filled sun for next, grey outline for later.
         Box(
             Modifier
                 .size(dot)
-                .then(
-                    when (state) {
-                        RowState.Done -> Modifier.background(Palette.Sun.copy(alpha = 0.3f), CircleShape)
-                        RowState.Next -> Modifier.background(Palette.Sun, CircleShape)
-                        RowState.Later -> Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape)
-                    }
-                ),
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                .background(dotBg, CircleShape)
+                .border(1.dp, dotEdge, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -513,7 +583,7 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = when (state) {
-                    RowState.Done -> Palette.SunLight
+                    RowState.Done -> Palette.Check
                     RowState.Next -> Palette.Ink
                     RowState.Later -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -523,9 +593,9 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                style = if (next) {
-                    if (tiny) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
-                } else MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = textSize.sp,
+                lineHeight = (textSize * 1.3f).sp,
                 fontWeight = if (next) FontWeight.Medium else FontWeight.Normal,
                 color = when (state) {
                     RowState.Done -> Color(0xFFFFD9A6).copy(alpha = 0.8f)
@@ -533,9 +603,13 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
                     RowState.Later -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            if (place != null) {
+            AnimatedVisibility(
+                visible = place != null,
+                enter = fadeIn(tween(300, delayMillis = 150)) + expandVertically(tween(450)),
+                exit = fadeOut(tween(200)) + shrinkVertically(tween(450)),
+            ) {
                 Text(
-                    place,
+                    lastPlace ?: "",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

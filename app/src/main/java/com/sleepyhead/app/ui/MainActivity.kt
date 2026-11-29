@@ -7,6 +7,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,7 +118,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Home, Settings, Apps, Steps, Codes, History }
+/** [depth] says which way a screen slides: a deeper screen comes in from the right. */
+enum class Screen(val depth: Int) { Home(0), Settings(1), Apps(2), Steps(2), Codes(1), History(1) }
 
 @Composable
 fun App(store: Store, blockedFrom: String?, onBlockedSeen: () -> Unit) {
@@ -139,7 +148,8 @@ fun App(store: Store, blockedFrom: String?, onBlockedSeen: () -> Unit) {
     val onHome = screen == Screen.Home && data.settings.onboarded
     val level = if (onHome) skyLevel(data, skyNow) else 0f
     Box(Modifier.fillMaxSize()) {
-        if (onHome) SkyBackground(level)
+        // The sky fades away when you leave Home, and fades back when you return.
+        AnimatedVisibility(onHome, enter = fadeIn(tween(400)), exit = fadeOut(tween(400))) { SkyBackground(level) }
         SunriseInk(on = onHome && level >= 2f) {
             Column(frame) {
                 nfcEvent?.let { e ->
@@ -150,13 +160,27 @@ fun App(store: Store, blockedFrom: String?, onBlockedSeen: () -> Unit) {
                     OnboardingScreen(store, data, m)
                     return@Column
                 }
-                when (screen) {
-                    Screen.Home -> HomeScreen(store, data, blockedFrom, onBlockedSeen, go, m)
-                    Screen.Settings -> SettingsScreen(store, data, go, m)
-                    Screen.Apps -> AppsScreen(store, data, { screen = Screen.Settings }, m)
-                    Screen.Steps -> StepsScreen(store, data, { screen = Screen.Settings }, m)
-                    Screen.Codes -> CodesScreen(data, { screen = Screen.Home }, m)
-                    Screen.History -> HistoryScreen(data, { screen = Screen.Home }, m)
+                // Deeper screens slide in from the right. Going back slides them out to the right.
+                AnimatedContent(
+                    targetState = screen,
+                    modifier = m,
+                    transitionSpec = {
+                        val forward = targetState.depth > initialState.depth
+                        val dir = if (forward) 1 else -1
+                        (slideInHorizontally(tween(320)) { w -> dir * w / 5 } + fadeIn(tween(320)))
+                            .togetherWith(slideOutHorizontally(tween(320)) { w -> -dir * w / 5 } + fadeOut(tween(200)))
+                    },
+                    label = "screen",
+                ) { shown ->
+                    val f = Modifier.fillMaxSize()
+                    when (shown) {
+                        Screen.Home -> HomeScreen(store, data, blockedFrom, onBlockedSeen, go, f)
+                        Screen.Settings -> SettingsScreen(store, data, go, f)
+                        Screen.Apps -> AppsScreen(store, data, { screen = Screen.Settings }, f)
+                        Screen.Steps -> StepsScreen(store, data, { screen = Screen.Settings }, f)
+                        Screen.Codes -> CodesScreen(data, { screen = Screen.Home }, f)
+                        Screen.History -> HistoryScreen(data, { screen = Screen.Home }, f)
+                    }
                 }
             }
         }
