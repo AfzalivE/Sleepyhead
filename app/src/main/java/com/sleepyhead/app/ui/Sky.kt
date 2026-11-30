@@ -38,12 +38,6 @@ object Palette {
     val Skipped = Color(0xFF3A4152)
     val Empty = Color(0xFF1E2430)
     val Ink = Color(0xFF2A1B05)
-    /** Green for checkmarks: a step is done. */
-    val Check = Color(0xFF8EDCA4)
-    /** Greens for on-time mornings in the history grids: lighter is earlier. */
-    val GreenEarly = Color(0xFFB5EBC2)
-    val GreenMid = Color(0xFF7CCF94)
-    val GreenLate = Color(0xFF4FA56C)
     /** Light card background on the sunrise, for dark [Ink] text. */
     val Cream = Color(0xFFFFF4E2)
 
@@ -122,9 +116,9 @@ fun SunriseInk(on: Boolean, content: @Composable () -> Unit) {
 }
 
 fun cellColor(c: Insights.Cell): Color = when (c) {
-    Insights.Cell.Early -> Palette.GreenEarly
-    Insights.Cell.Mid -> Palette.GreenMid
-    Insights.Cell.Late -> Palette.GreenLate
+    Insights.Cell.Early -> Palette.SunLight
+    Insights.Cell.Mid -> Palette.Sun
+    Insights.Cell.Late -> Palette.SunDim
     Insights.Cell.AfterEnd -> Palette.SunAfter
     Insights.Cell.Away -> Palette.Away
     Insights.Cell.LockOff -> Palette.LockOff

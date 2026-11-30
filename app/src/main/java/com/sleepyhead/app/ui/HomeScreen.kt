@@ -547,7 +547,7 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
     }
     val dotBg by animateColorAsState(
         when (state) {
-            RowState.Done -> Palette.Check.copy(alpha = 0.22f)
+            RowState.Done -> Palette.Sun.copy(alpha = 0.3f)
             RowState.Next -> Palette.Sun
             RowState.Later -> Color.Transparent
         },
@@ -569,7 +569,7 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The dot: green check for done, filled sun for next, grey outline for later.
+        // The dot: filled sun for done, filled sun for next, grey outline for later.
         Box(
             Modifier
                 .size(dot)
@@ -583,7 +583,7 @@ private fun StepRow(mark: String, title: String, place: String?, time: String?, 
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = when (state) {
-                    RowState.Done -> Palette.Check
+                    RowState.Done -> Palette.SunLight
                     RowState.Next -> Palette.Ink
                     RowState.Later -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
