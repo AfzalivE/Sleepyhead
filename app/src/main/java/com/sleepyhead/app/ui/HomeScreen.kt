@@ -375,7 +375,8 @@ private fun StreakGoal(data: AppData, now: LocalDateTime, streak: Int, compact: 
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.06f), shape)
+            // Dark glass, so the card stays clean on the dawn colours behind it.
+            .background(Color(0xFF12161F).copy(alpha = 0.55f), shape)
             .border(1.dp, Palette.Sun.copy(alpha = 0.35f), shape)
             .padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

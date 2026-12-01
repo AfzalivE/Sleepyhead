@@ -45,11 +45,42 @@ object Palette {
     private val dawn = listOf(Color(0xFF141A2B), Color(0xFF202844), Color(0xFF4B3D58), Color(0xFFA9705A))
     private val sunrise = listOf(Color(0xFF3B4A7A), Color(0xFFC47A6A), Color(0xFFF2B66D), Color(0xFFFFD99B))
 
-    /** 0 = night, 1 = dawn (last step left), 2 = full sunrise (done). */
-    fun sky(p: Float): List<Color> = when {
-        p <= 1f -> night.zip(dawn) { a, b -> lerp(a, b, p.coerceIn(0f, 1f)) }
-        else -> dawn.zip(sunrise) { a, b -> lerp(a, b, (p - 1f).coerceIn(0f, 1f)) }
+    /**
+     * The sky as gradient stops, top to bottom. 0 = night, 0.25 = lock start, 1 = dawn (last step left),
+     * 2 = full sunrise (done).
+     * During the routine the colours stay the clean dawn colours. Only the warm band grows up the screen.
+     * (Mixing navy and peach directly gives a muddy grey, so we do not do that.)
+     */
+    fun sky(p: Float): Array<Pair<Float, Color>> {
+        val even = floatArrayOf(0f, 1f / 3f, 2f / 3f, 1f)
+        return when {
+            p <= START -> {
+                // Night to the first light: a short fade at lock start.
+                val t = (p / START).coerceIn(0f, 1f)
+                val pos = dawnStops(0f)
+                Array(4) { i -> lerpF(even[i], pos[i], t) to lerp(night[i], dawn[i], t) }
+            }
+            p <= 1f -> {
+                val pos = dawnStops((p - START) / (1f - START))
+                Array(4) { i -> pos[i] to dawn[i] }
+            }
+            else -> {
+                val t = (p - 1f).coerceIn(0f, 1f)
+                val pos = dawnStops(1f)
+                Array(4) { i -> lerpF(pos[i], even[i], t) to lerp(dawn[i], sunrise[i], t) }
+            }
+        }
     }
+
+    private const val START = 0.25f
+
+    /** Where the dawn colours sit. At [t] = 0 they are evenly spaced. At 1 the warm band fills more of the sky. */
+    private fun dawnStops(t: Float): FloatArray {
+        val k = t.coerceIn(0f, 1f)
+        return floatArrayOf(0f, lerpF(1f / 3f, 0.22f, k), lerpF(2f / 3f, 0.5f, k), 1f)
+    }
+
+    private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 }
 
 /** How far the sky has come: 0 at night, up to 1 as you do steps, 2 when the morning is done. */
@@ -69,7 +100,7 @@ fun skyLevel(data: AppData, now: LocalDateTime): Float {
 fun SkyBackground(level: Float, modifier: Modifier = Modifier.fillMaxSize()) {
     val p by animateFloatAsState(level, tween(1600), label = "sky")
     val colors = Palette.sky(p)
-    Box(modifier.background(Brush.verticalGradient(colors))) {
+    Box(modifier.background(Brush.verticalGradient(*colors))) {
         if (p > 0.05f) {
             Canvas(Modifier.fillMaxSize()) {
                 val r = if (p <= 1f) size.width * 0.34f else size.width * (0.34f - 0.1f * (p - 1f))
@@ -77,7 +108,8 @@ fun SkyBackground(level: Float, modifier: Modifier = Modifier.fillMaxSize()) {
                 val y = if (p <= 1f) size.height + r * (1.1f - 0.65f * p)
                 else (size.height + r * 0.45f) - (size.height * 0.75f) * (p - 1f)
                 val c = Offset(size.width / 2, y)
-                val a = (p * 1.4f).coerceIn(0f, 1f)
+                // A soft glow during the routine, so the text over it stays easy to read. Full sun when done.
+                val a = if (p <= 1f) (p * 1.4f).coerceIn(0f, 0.6f) else (0.6f + 0.4f * (p - 1f)).coerceIn(0f, 1f)
                 drawCircle(
                     Brush.radialGradient(
                         0f to Color(0xFFFFF3D6).copy(alpha = a),
