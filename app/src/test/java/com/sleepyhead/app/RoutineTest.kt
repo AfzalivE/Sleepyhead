@@ -78,6 +78,10 @@ class RoutineTest {
         assertFalse(Routine.needsTravelCheck(away, at(7, 0)))
         val home = auto.copy(logs = mapOf("2026-11-16" to DayLog(date = "2026-11-16", away = false)))
         assertTrue(Routine.isLockActive(home, at(7, 0)))
+        // At home at lock start is not final: you can leave later, so the check runs again.
+        assertTrue(Routine.needsTravelCheck(home, at(8, 0)))
+        val finished = auto.copy(logs = mapOf("2026-11-16" to DayLog(date = "2026-11-16", away = false, completedAtMillis = 1)))
+        assertFalse(Routine.needsTravelCheck(finished, at(8, 0)))
     }
 
     @Test fun travelDaysDoNotBreakStreak() {

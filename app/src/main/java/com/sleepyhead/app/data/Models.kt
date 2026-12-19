@@ -38,7 +38,7 @@ data class Settings(
     val defaultsApplied: Boolean = false,
     /** False until onboarding is finished. */
     val onboarded: Boolean = false,
-    /** Travel mode: at lock start, if the phone is away from [home], the lock stays off that day. */
+    /** Travel mode: when a check during the lock finds the phone away from [home], the lock turns off that day. */
     val autoTravel: Boolean = false,
     val home: HomeLocation? = null,
     val homeRadiusMeters: Int = 2000,
@@ -60,7 +60,7 @@ data class DayLog(
     val skipped: Boolean = false,
     /** How many times the lock sent you back from a blocked app this morning. */
     val blockedAttempts: Int = 0,
-    /** Result of the travel check at lock start: true = away from home, null = not checked. */
+    /** Result of the latest travel check: true = away from home (final for the day), false = at home, null = not checked. */
     val away: Boolean? = null,
     /** True when the lock service was off during part of this morning's lock (for example after a force stop). */
     val lockOff: Boolean = false,

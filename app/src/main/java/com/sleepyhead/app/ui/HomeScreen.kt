@@ -186,7 +186,7 @@ fun HomeScreen(
                 Text("✈", fontSize = 56.sp, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
                 Big("No lock today")
-                Small("You were away from home at lock start. Your streak is safe.")
+                Small("You are away from home today. Your streak is safe.")
                 if (inWindow && doneCount > 0) {
                     Spacer(Modifier.height(16.dp))
                     StepList(data, today, compact = true, tiny = false)
@@ -572,7 +572,7 @@ private fun RestView(data: AppData, now: LocalDateTime, streak: Int, onTestNow: 
                 Routine.DayStatus.OnTime -> { Big("Good morning, done"); Small("Today you finished at $t. Nice work.") }
                 Routine.DayStatus.Late -> { Big("You did it"); Small("Today you finished at $t, after the lock ended.") }
                 Routine.DayStatus.Skipped -> { Big("Today's morning is over"); Small("You skipped today. Tomorrow is a new morning.") }
-                Routine.DayStatus.Away -> { Big("No lock today"); Small("You were away from home this morning.") }
+                Routine.DayStatus.Away -> { Big("No lock today"); Small("You were away from home today.") }
                 Routine.DayStatus.LockOff -> { Big("Today's morning is over"); Small("The lock was off for part of this morning, so it does not count for your streak.") }
                 else -> { Big("Today's morning is over"); Small("Tomorrow is a new morning.") }
             }

@@ -267,7 +267,7 @@ fun TravelSection(store: Store, data: AppData, enabled: Boolean) {
 
     SwitchRow(
         "Turn off the lock when I'm away",
-        "At lock start, Sleepyhead checks your location. If you are not at home, the lock stays off that day.",
+        "Sleepyhead checks your location at lock start, and again when you open a blocked app. When you are not at home, the lock turns off for the rest of the day.",
         s.autoTravel, enabled && s.home != null && fgOk,
     ) { v -> setTravel(v) }
 
