@@ -24,16 +24,22 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Decides once per morning whether you are at home. If you are away and automatic travel mode is on,
- * the lock stays off for that day. When the location is not known, the lock stays on.
+ * Decides whether you are at home. It runs at lock start, and again while the lock is on, when you open
+ * Sleepyhead or a blocked app. When a check finds you away and travel mode is on, the lock turns off for
+ * the rest of that day. When the location is not known, the lock stays on.
  */
 object TravelCheck {
 
     private val running = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor()
 
-    /** Last known fixes younger than this are good enough. */
-    private const val MAX_AGE_MS = 20 * 60 * 1000L
+    /** Last known fixes younger than this are good enough. Short, so that a fix from before you left home is not used. */
+    private const val MAX_AGE_MS = 3 * 60 * 1000L
+
+    /** After a check found you at home, wait this long before the next check. */
+    private const val RECHECK_MS = 60 * 1000L
+
+    @Volatile private var lastHomeCheckAt = 0L
 
     fun hasForegroundPermission(context: Context): Boolean =
         granted(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
@@ -50,11 +56,15 @@ object TravelCheck {
     fun runIfNeeded(context: Context, store: Store, onDone: () -> Unit = {}) {
         if (!Routine.needsTravelCheck(store.data.value, LocalDateTime.now())) return
         if (!hasForegroundPermission(context)) return
+        val checkedHomeToday = store.data.value.logs[LocalDateTime.now().toLocalDate().toString()]?.away == false
+        if (checkedHomeToday && SystemClock.elapsedRealtime() - lastHomeCheckAt < RECHECK_MS) return
         if (!running.compareAndSet(false, true)) return
         currentLocation(context) { loc ->
             running.set(false)
             if (loc != null && Routine.needsTravelCheck(store.data.value, LocalDateTime.now())) {
-                store.setAwayToday(Routine.isAway(store.data.value.settings, loc.latitude, loc.longitude))
+                val away = Routine.isAway(store.data.value.settings, loc.latitude, loc.longitude)
+                if (!away) lastHomeCheckAt = SystemClock.elapsedRealtime()
+                store.setAwayToday(away)
                 onDone()
             }
         }

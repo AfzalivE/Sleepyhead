@@ -37,8 +37,9 @@ The screenshots use test data on an Android emulator.
   Month view show one square per morning: a finish before 8:00 is brightest, 8:00 to 10:00 is medium,
   and later is darker. Tap a square to see the day (desk time, blocked-app attempts).
   A chart shows your desk time for the last 30 days.
-- **Travel mode.** Save your home location once. At lock start, if your phone is away from home,
-  the lock stays off for that day. Travel days do not break your streak. There is no manual
+- **Travel mode.** Save your home location once. Sleepyhead checks your location at lock start,
+  and again during the lock when you open Sleepyhead or a blocked app (at most once a minute). When
+  your phone is away from home, the lock turns off for the rest of that day. Travel days do not break your streak. There is no manual
   "lock off" switch, so travel mode is not an easy way out.
 - **Honest streaks.** A morning counts only when the lock was on for the whole lock window.
   If the lock service stops during the lock (for example after *Force stop*), that morning shows
@@ -122,7 +123,7 @@ Scan the codes in order. *Settings → Clear today's progress* resets today.
   `adb`, can still stop the lock. Then that morning shows "Lock was off" and does not count.
 - The morning window must be within one day (lock start before lock end).
 - Data stays on the phone (SharedPreferences). There is no account and no network use.
-- If Sleepyhead cannot get your location at lock start, the lock stays on.
+- If Sleepyhead cannot get your location, the lock stays on.
 
 ## Code map
 
@@ -135,7 +136,7 @@ Scan the codes in order. *Settings → Clear today's progress* resets today.
 | `lock/SettingsGuard.kt` | Finds Sleepyhead's App info, Storage, Accessibility and uninstall pages |
 | `lock/LockHealth.kt` | Finds gaps when the lock service was off, for honest streaks |
 | `nfc/Nfc.kt` | NFC reader mode, tag pairing and writing, and tags that open the app |
-| `travel/TravelCheck.kt` | Home/away check at lock start, and the lock-start alarm |
+| `travel/TravelCheck.kt` | Home/away check during the lock, and the lock-start alarm |
 | `qr/QrCodes.kt` | QR generation and the print/PDF document |
 | `ui/Sky.kt`, `ui/History.kt` | The sky behind Home, the palette, and the History grids |
 | `ui/` | Jetpack Compose screens: onboarding, home, settings, blocked apps, steps, codes, history |

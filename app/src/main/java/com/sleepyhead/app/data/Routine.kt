@@ -44,8 +44,8 @@ object Routine {
         log != null && (log.completedAtMillis != null || log.skipped)
 
     /**
-     * True when travel mode is on and the phone was away from home at lock start.
-     * There is no manual switch on purpose: it would be an easy way out of the lock.
+     * True when travel mode is on and a check found the phone away from home during today's lock.
+     * Once a day is away, it stays away. There is no manual switch on purpose: it would be an easy way out.
      */
     fun isTravelDay(data: AppData, date: LocalDate): Boolean =
         data.settings.autoTravel && data.logs[date.toString()]?.away == true
@@ -58,13 +58,16 @@ object Routine {
         return !isFinished(data.logs[now.toLocalDate().toString()])
     }
 
-    /** True when today's home/away check still has to run. */
+    /**
+     * True when the home/away check must run (again) now. Each check that finds you at home is
+     * not final: you can leave home after lock start, so the check runs again while the lock is on.
+     */
     fun needsTravelCheck(data: AppData, now: LocalDateTime): Boolean {
         val s = data.settings
         if (!s.autoTravel || s.home == null) return false
         if (!inMorningWindow(s, now)) return false
         val log = data.logs[now.toLocalDate().toString()]
-        return !isFinished(log) && log?.away == null
+        return !isFinished(log) && log?.away != true
     }
 
     /** When the next lock starts after [now]: later today, or the next routine day. Null if no days are set. */
